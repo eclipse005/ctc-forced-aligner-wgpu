@@ -29,7 +29,9 @@ const USAGE: &str = "\
 usage: align --audio <wav> (--text <text|file>) [options]
 
   --model <dir>            model directory (default: $CTC_MODEL_DIR or the bundled checkpoint)
-  --window <sec>           memory/throughput only; it does not move timestamps (default: 30)
+  --window <sec>           window size (default: 30). Not timestamp-neutral:
+                           60 s on 30 s_zh moves 15/149 token boundaries (up to
+                           60 ms), so keep 30 for reference parity.
   --context <sec>          encoder context each side of a window, at least 1.3 (default: 2)
   --device <spec>          auto (default: gpu, or cpu when no gpu opens), cpu, gpu (error if no gpu),
                            vulkan[:i], dx12[:i], #n, or a name substring

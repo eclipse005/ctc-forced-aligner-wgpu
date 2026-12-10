@@ -73,7 +73,7 @@ align --audio speech.wav --text transcript.txt --format srt --output out.srt
 | `--text <file/text>` | Transcript: an existing path is read as a file, otherwise the argument is used as text |
 | `--model <dir>` | Model directory, or the `CTC_MODEL_DIR` environment variable |
 | `--device <spec>` | `auto` (default: discrete GPU, then integrated, else CPU), `cpu`, `gpu` (discrete then integrated, error when none opens), `vulkan[:i]`, `dx12[:i]`, `#n`, or a name substring |
-| `--window <sec>` | Memory and throughput; **does not move timestamps** (default `30`). Capped near 90 s by the single-forward VRAM limit |
+| `--window <sec>` | Window size, default `30`. **Not timestamp-neutral**: 60 s on 30 s_zh moved 15/149 token boundaries (up to 60 ms), so keep `30` for reference parity. Capped near 90 s by the single-forward VRAM limit |
 | `--context <sec>` | Encoder overlap on each side of a window (default `2`, floor near 1.3 — it must cover the positional conv) |
 | `--format <json\|srt\|ass>` | `json` is the full alignment (default); `srt` is subtitles; `ass` is karaoke, one sweep per character |
 | `--ass-res <WxH>` | `ass` only: the **video's** resolution (default `1920x1080`) — the aligner sees a waveform and cannot know it |
@@ -81,7 +81,7 @@ align --audio speech.wav --text transcript.txt --format srt --output out.srt
 | `--output <path>` | Write here (default: print to stdout) |
 | `--list-devices` | List the wgpu adapters usable on this machine |
 
-Only WAV is supported; 16 kHz mono is the model's native rate, and other sample rates are converted automatically. Timestamps land on a 20 ms grid (the model's frame rate). `--window` and `--context` are memory/throughput knobs; changing them does not move timestamps.
+Only WAV is supported; 16 kHz mono is the model's native rate, and other sample rates are converted automatically. Timestamps land on a 20 ms grid (the model's frame rate). `--window` and `--context` are memory/throughput knobs, but they are not timestamp-neutral (a larger window moved 15/149 boundaries on 30 s_zh), so the defaults are part of the reference parity.
 
 `json` (default) reports three top-level fields: `text` (the transcript as given), `tokens` (each timed unit with `text`, `start`, `end`, `space_before`, `score`, `inferred`), and `segments` (the same timings per sentence). A timed unit is a word where the script uses spaces, and a single character where it does not (Chinese, Japanese), decided per run of characters; punctuation is snapped to the end of the preceding token. `inferred: true` marks a unit whose span was interpolated because the checkpoint has no target for one of its characters, and `score` is `null` when no character in the unit was measured.
 
