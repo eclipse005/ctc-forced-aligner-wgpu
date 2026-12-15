@@ -64,13 +64,14 @@ snapshot_download('aadel4/omniASR-CTC-300M-v2',
 
 ```bash
 align --audio speech.wav --text "hello world" --model models/omniASR-CTC-300M-v2-hf
-align --audio speech.wav --text transcript.txt --format srt --output out.srt
+align --audio speech.wav --text-file transcript.txt --format srt --output out.srt
 ```
 
 | 选项 | 说明 |
 |------|------|
 | `--audio <file>` | 音频文件（WAV） |
-| `--text <file/text>` | 转录文本：若为已存在的路径则读文件，否则当作文本本身 |
+| `--text <file/text>` | 文稿：若指向已存在的文件则读取，否则按原文处理（可以包含斜杠）。 |
+| `--text-file <file>` | 明确读取 UTF-8 文稿文件；文件不存在或不可读时报错。不得与 `--text` 同时使用。 |
 | `--model <dir>` | 模型目录，或 `CTC_MODEL_DIR` 环境变量 |
 | `--device <spec>` | `auto`（默认：先独显再集显，都打不开才用 CPU）、`cpu`、`gpu`（先独显再集显，没有就报错）、`vulkan[:i]`、`dx12[:i]`、`#n`，或名称子串 |
 | `--window <sec>` | 显存与吞吐；**不影响时间戳**（默认 `30`）。上限约 90 s，受单次前向的显存限制 |

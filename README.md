@@ -64,13 +64,14 @@ The default storage format is `f32`; `f16` and `bf16` checkpoints are accepted a
 
 ```bash
 align --audio speech.wav --text "hello world" --model models/omniASR-CTC-300M-v2-hf
-align --audio speech.wav --text transcript.txt --format srt --output out.srt
+align --audio speech.wav --text-file transcript.txt --format srt --output out.srt
 ```
 
 | Option | Description |
 |--------|-------------|
 | `--audio <file>` | Audio file (WAV) |
-| `--text <file/text>` | Transcript: an existing path is read as a file, otherwise the argument is used as text |
+| `--text <file/text>` | Transcript: read an existing file, otherwise use the argument as literal text (including slashes). |
+| `--text-file <file>` | Require a UTF-8 transcript file; a missing or unreadable file is an error. Use instead of `--text`. |
 | `--model <dir>` | Model directory, or the `CTC_MODEL_DIR` environment variable |
 | `--device <spec>` | `auto` (default: discrete GPU, then integrated, else CPU), `cpu`, `gpu` (discrete then integrated, error when none opens), `vulkan[:i]`, `dx12[:i]`, `#n`, or a name substring |
 | `--window <sec>` | Window size, default `30`. **Not timestamp-neutral**: 60 s on 30 s_zh moved 15/149 token boundaries (up to 60 ms), so keep `30` for reference parity. Capped near 90 s by the single-forward VRAM limit |

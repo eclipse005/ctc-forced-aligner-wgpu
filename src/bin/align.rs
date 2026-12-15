@@ -26,7 +26,10 @@ use ctc_forced_aligner_wgpu::views;
 use ctc_forced_aligner_wgpu::{Backend, Progress};
 
 const USAGE: &str = "\
-usage: align --audio <wav> (--text <text|file>) [options]
+usage: align --audio <wav> (--text <text|file> | --text-file <file>) [options]
+
+  --text <text|file>       literal transcript, or read an existing file
+  --text-file <file>       explicitly read a UTF-8 transcript file
 
   --model <dir>            model directory (default: $CTC_MODEL_DIR or the bundled checkpoint)
   --window <sec>           window size (default: 30). Not timestamp-neutral:
@@ -55,6 +58,7 @@ for.
 fn main() -> Result<()> {
     let mut audio: Option<PathBuf> = None;
     let mut text: Option<String> = None;
+    let mut text_file: Option<PathBuf> = None;
     let mut model_dir = default_model_dir();
     let mut window: Option<f64> = Some(30.0);
     let mut context: f64 = 2.0;
@@ -69,6 +73,9 @@ fn main() -> Result<()> {
         match a.as_str() {
             "--audio" => audio = Some(PathBuf::from(it.next().context("--audio needs a value")?)),
             "--text" => text = Some(it.next().context("--text needs a value")?),
+            "--text-file" => {
+                text_file = Some(PathBuf::from(it.next().context("--text-file needs a path")?));
+            }
             "--model" => model_dir = PathBuf::from(it.next().context("--model needs a value")?),
             "--window" => {
                 let w: f64 = it
@@ -107,15 +114,7 @@ fn main() -> Result<()> {
     }
 
     let audio = audio.context("--audio is required")?;
-    let text_arg = text.context("--text is required (transcript text, or a path to it)")?;
-    let text = if std::path::Path::new(&text_arg).is_file() {
-        std::fs::read_to_string(&text_arg)
-            .with_context(|| format!("read transcript {}", text_arg))?
-    } else if text_arg.contains('\\') || text_arg.contains('/') || text_arg.ends_with(".txt") {
-        anyhow::bail!("transcript file not found: {text_arg}");
-    } else {
-        text_arg
-    };
+    let text = read_transcript(text, text_file)?;
 
     let t0 = std::time::Instant::now();
     let backend = Backend::parse(&device)?;
@@ -265,6 +264,34 @@ fn render(out: &AlignOutput, format: &str, karaoke: &ass::KaraokeStyle) -> Resul
     }
 }
 
+fn read_transcript(text: Option<String>, text_file: Option<PathBuf>) -> Result<String> {
+    let path = match (text, text_file) {
+        (Some(_), Some(_)) => anyhow::bail!("use only one of --text and --text-file"),
+        (None, None) => anyhow::bail!("--text or --text-file is required"),
+        (Some(text), None) => {
+            // Existing files keep their original meaning. Punctuation in a
+            // literal transcript is not a reliable indication of a path.
+            let path = PathBuf::from(&text);
+            if !path.is_file() {
+                return Ok(text);
+            }
+            path
+        }
+        (None, Some(path)) => {
+            let meta = path
+                .metadata()
+                .with_context(|| format!("open transcript file {}", path.display()))?;
+            anyhow::ensure!(
+                meta.is_file(),
+                "transcript is not a file: {}",
+                path.display()
+            );
+            path
+        }
+    };
+    std::fs::read_to_string(&path).with_context(|| format!("read transcript {}", path.display()))
+}
+
 fn default_model_dir() -> PathBuf {
     std::env::var_os("CTC_MODEL_DIR")
         .map(PathBuf::from)
@@ -273,8 +300,61 @@ fn default_model_dir() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{TICK_STEP, Ticker};
+    use std::path::PathBuf;
+
+    use super::{read_transcript, Ticker, TICK_STEP};
     use ctc_forced_aligner_wgpu::{Progress, Stage};
+
+    #[test]
+    fn implicit_text_treats_path_punctuation_as_literal() {
+        for literal in ["12/15 开会", r"read A\B today", "the file is named agenda.txt"] {
+            assert_eq!(
+                read_transcript(Some(literal.to_owned()), None).unwrap(),
+                literal,
+            );
+        }
+    }
+
+    #[test]
+    fn existing_transcript_files_work_and_explicit_missing_files_fail() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "ctc-transcript-{}-{nanos}",
+            std::process::id(),
+        ));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("test transcript.txt");
+        let expected = "保留原文 12/15\r\n";
+        fs::write(&path, expected).unwrap();
+        let auto = read_transcript(Some(path.to_str().unwrap().to_owned()), None);
+        let explicit = read_transcript(None, Some(path.clone()));
+        let not_file = read_transcript(None, Some(dir.clone()));
+        let missing_path = dir.join("missing.txt");
+        let missing = read_transcript(None, Some(missing_path.clone()));
+
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(&dir).unwrap();
+
+        assert_eq!(auto.unwrap(), expected);
+        assert_eq!(explicit.unwrap(), expected);
+        assert!(not_file.unwrap_err().to_string().contains("not a file"));
+        assert!(missing
+            .unwrap_err()
+            .to_string()
+            .contains(missing_path.to_string_lossy().as_ref()));
+    }
+
+    #[test]
+    fn transcript_source_must_be_unambiguous() {
+        assert!(read_transcript(None, None).is_err());
+        assert!(read_transcript(Some("hello".into()), Some(PathBuf::from("x.txt"))).is_err());
+    }
 
     /// 一次运行里实际会打出的每一格的百分比（非终端）。
     fn ticks(total: usize) -> Vec<u8> {
