@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Release tests / Linux + software Vulkan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust and software Vulkan
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
+
+      - name: Verify the CLI sees a Vulkan adapter
+        shell: bash
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          install -d -m 700 "$XDG_RUNTIME_DIR"
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          cargo +stable run --release --locked --bin align -- --list-devices | grep -i vulkan
+
+      - name: Run library, CLI and doc tests
+        shell: bash
+        run: |
+          # The Python activation dump is not tracked. Never filter a configured
+          # fixture run: missing or malformed inputs there should be failures.
+          if [[ -e golden || -v CTC_GOLDEN_DIR || -v CTC_MODEL_DIR ]]; then
+            cargo +stable test --release --locked
+          else
+            cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
+          Two external comparisons were **not run** (the 575 MB Python dump and checkpoint are not tracked):
+          - `golden::golden_stages_and_tokens`
+          - `golden::gpu_golden_tokens`
+
+          With the matching dump, audio and checkpoint: `CTC_GOLDEN_DIR=/path/to/golden CTC_MODEL_DIR=/path/to/model cargo test --release --locked --lib golden:: -- --nocapture`.
+          SUMMARY
+            cargo +stable test --release --locked -- --exact \
+              --skip golden::golden_stages_and_tokens \
+              --skip golden::gpu_golden_tokens
+          fi

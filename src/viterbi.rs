@@ -2196,13 +2196,13 @@ mod tests {
             let l = token_ids.len();
             let labels = build_expanded_labels(&token_ids, blank);
             let s = labels.len();
-            let log_probs: Vec<f32> = (0..t_len * v)
-                .map(|i| -((i % 89) as f32) * 0.11 - ((i / v) as f32 % 7.0) * 0.05)
-                .collect();
+            // Generate only the gathered columns. The wide shape would otherwise
+            // hold another 2.52 GiB of dense scores that only shape zero reads.
+            let score = |i: usize| -((i % 89) as f32) * 0.11 - ((i / v) as f32 % 7.0) * 0.05;
             let mut gathered = Vec::with_capacity(t_len * s);
             for f in 0..t_len {
                 for &st in &labels {
-                    gathered.push(log_probs[f * v + st]);
+                    gathered.push(score(f * v + st));
                 }
             }
             let pieces: Vec<String> = token_ids.iter().map(|i| i.to_string()).collect();
@@ -2236,6 +2236,7 @@ mod tests {
             // the first shape also through the (T, V) emissions, whose banded
             // fill blanks the band and re-pins the token columns inside it
             if ti == 0 {
+                let log_probs: Vec<f32> = (0..t_len * v).map(score).collect();
                 let em = FullRows {
                     log_probs: &log_probs,
                     vocab: v,
